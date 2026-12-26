@@ -1,8 +1,9 @@
-import { ChevronDown, ChevronUp, Star, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Clock, Star, X } from 'lucide-react';
 import { useState } from 'react';
 import {
   DAYS_OF_WEEK,
   DEFAULT_CATEGORIES,
+  OPENING_HOURS_PRESETS,
   PRICE_TIERS,
   SCENARIOS,
 } from '../data/constants';
@@ -25,6 +26,7 @@ export function AddRestaurantSheet({
   );
   const [customCategory, setCustomCategory] = useState('');
   const [priceTier, setPriceTier] = useState<PriceTier>(initial?.priceTier ?? 1);
+  const [openingHours, setOpeningHours] = useState(initial?.openingHours ?? '');
 
   const [showAdvanced, setShowAdvanced] = useState(
     Boolean(
@@ -97,6 +99,7 @@ export function AddRestaurantSheet({
       mustOrder: mustOrder.trim() || undefined,
       rating: rating > 0 ? rating : undefined,
       mapsUrl: mapsUrl.trim() || undefined,
+      openingHours: openingHours.trim() || undefined,
       closedDays: closedDays.length > 0 ? closedDays : undefined,
       scenarios: scenarios.length > 0 ? scenarios : undefined,
       notes: notes.trim() || undefined,
@@ -241,6 +244,41 @@ export function AddRestaurantSheet({
                 加入
               </button>
             </div>
+          </div>
+
+          <div className="field">
+            <label htmlFor="input-opening-hours" className="field-label">
+              <span className="row" style={{ gap: 5 }}>
+                <Clock size={14} color="var(--accent-terracotta)" />
+                營業時段 <span className="field-hint">（選填，用於抽籤確認當下是否營業）</span>
+              </span>
+            </label>
+            <div className="row-wrap">
+              {OPENING_HOURS_PRESETS.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  className={`chip ${openingHours === preset.value ? 'active' : ''}`}
+                  style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                  onClick={() =>
+                    setOpeningHours(
+                      openingHours === preset.value ? '' : preset.value
+                    )
+                  }
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <input
+              id="input-opening-hours"
+              type="text"
+              className="input"
+              style={{ padding: '9px 12px', fontSize: '0.88rem' }}
+              placeholder="例如：11:30-14:30, 17:30-21:00 或 18:00-02:00"
+              value={openingHours}
+              onChange={(e) => setOpeningHours(e.target.value)}
+            />
           </div>
 
           <button

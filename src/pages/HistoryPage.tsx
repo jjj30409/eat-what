@@ -135,26 +135,32 @@ export function HistoryPage({
           </div>
         </div>
 
-        <div className="toggle-row">
-          <div>
-            <div style={{ fontSize: '0.88rem', fontWeight: 600 }}>
-              預設避開今日公休
-            </div>
-            <div className="field-hint">
-              若口袋餐廳有填公休日，抽籤時自動跳過
-            </div>
+        <div className="field">
+          <span className="field-label">預設當下營業狀態過濾</span>
+          <div className="row-wrap">
+            {(
+              [
+                { value: 'exclude_closed', label: '排除確定休息中（預設）' },
+                { value: 'open_only', label: '嚴格：只抽營業中' },
+                { value: 'all', label: '不限時段' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.value}
+                id={`default-open-mode-${opt.value}`}
+                type="button"
+                className={`chip chip-warm ${
+                  settings.openFilterMode === opt.value ? 'active' : ''
+                }`}
+                onClick={() => onUpdateSettings({ openFilterMode: opt.value })}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={settings.avoidClosedToday}
-            className={`switch ${settings.avoidClosedToday ? 'checked' : ''}`}
-            onClick={() =>
-              onUpdateSettings({ avoidClosedToday: !settings.avoidClosedToday })
-            }
-          >
-            <span className="switch-thumb" />
-          </button>
+          <span className="field-hint">
+            會依當下時間自動判斷 OpenStreetMap 與口袋名單的營業時段、午休與公休日
+          </span>
         </div>
       </section>
 

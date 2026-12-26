@@ -73,7 +73,9 @@ export function saveSettings(settings: AppSettings): void {
   localStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(settings));
 }
 
-export function sanitizeSettings(raw: Partial<AppSettings> | undefined): AppSettings {
+export function sanitizeSettings(
+  raw: (Partial<AppSettings> & { avoidClosedToday?: boolean }) | undefined
+): AppSettings {
   const avoidRecentDays =
     typeof raw?.avoidRecentDays === 'number' &&
     raw.avoidRecentDays >= 0 &&
@@ -81,10 +83,16 @@ export function sanitizeSettings(raw: Partial<AppSettings> | undefined): AppSett
       ? raw.avoidRecentDays
       : DEFAULT_SETTINGS.avoidRecentDays;
 
-  const avoidClosedToday =
-    typeof raw?.avoidClosedToday === 'boolean'
-      ? raw.avoidClosedToday
-      : DEFAULT_SETTINGS.avoidClosedToday;
+  let openFilterMode = DEFAULT_SETTINGS.openFilterMode;
+  if (
+    raw?.openFilterMode === 'exclude_closed' ||
+    raw?.openFilterMode === 'open_only' ||
+    raw?.openFilterMode === 'all'
+  ) {
+    openFilterMode = raw.openFilterMode;
+  } else if (raw?.avoidClosedToday === false) {
+    openFilterMode = 'all';
+  }
 
   const defaultRadiusMeters =
     typeof raw?.defaultRadiusMeters === 'number' &&
@@ -93,7 +101,7 @@ export function sanitizeSettings(raw: Partial<AppSettings> | undefined): AppSett
       ? raw.defaultRadiusMeters
       : DEFAULT_SETTINGS.defaultRadiusMeters;
 
-  return { avoidRecentDays, avoidClosedToday, defaultRadiusMeters };
+  return { avoidRecentDays, openFilterMode, defaultRadiusMeters };
 }
 
 export function isValidRestaurant(item: unknown): item is Restaurant {

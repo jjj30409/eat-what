@@ -6,14 +6,16 @@ import {
   MapPin,
   RefreshCw,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { NearbyMap } from '../components/NearbyMap';
+import { OpenStatusBadge } from '../components/OpenStatusBadge';
 import { RADIUS_OPTIONS } from '../data/constants';
 import type { NearbyPlace } from '../types';
 import {
   buildGoogleMapsNearbyFallbackUrl,
   formatDistance,
 } from '../utils/maps';
+import { evaluateOpeningStatus } from '../utils/openingHours';
 
 interface MapPageProps {
   center: { lat: number; lng: number };
@@ -46,6 +48,7 @@ export function MapPage({
 }: MapPageProps) {
   const [selectedPlace, setSelectedPlace] = useState<NearbyPlace | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
+  const [onlyOpenNow, setOnlyOpenNow] = useState(false);
 
   // Trigger initial search if empty
   useEffect(() => {
@@ -54,10 +57,26 @@ export function MapPage({
     }
   }, [places.length, loadingPlaces, error, onRequestLocation]);
 
+  const placesWithStatus = useMemo(
+    () =>
+      places.map((place) => ({
+        place,
+        openStatus: evaluateOpeningStatus({ openingHours: place.openingHours }),
+      })),
+    [places]
+  );
+
   const categories = Array.from(new Set(places.map((p) => p.category)));
-  const visiblePlaces = categoryFilter
-    ? places.filter((p) => p.category === categoryFilter)
-    : places;
+  const visibleItems = placesWithStatus.filter(({ place, openStatus }) => {
+    if (categoryFilter && place.category !== categoryFilter) return false;
+    if (onlyOpenNow && openStatus.status !== 'open') return false;
+    return true;
+  });
+
+  const visiblePlaces = visibleItems.map((i) => i.place);
+  const selectedStatus = selectedPlace
+    ? evaluateOpeningStatus({ openingHours: selectedPlace.openingHours })
+    : null;
 
   const googleFallbackUrl = buildGoogleMapsNearbyFallbackUrl(
     center.lat,
@@ -143,7 +162,7 @@ export function MapPage({
       />
 
       {/* Selected place highlight card */}
-      {selectedPlace && (
+      {selectedPlace && selectedStatus && (
         <div
           className="card stack-sm"
           style={{ borderColor: 'var(--accent-terracotta)' }}
@@ -152,6 +171,7 @@ export function MapPage({
             <div>
               <h2 className="restaurant-name">{selectedPlace.name}</h2>
               <div className="row-wrap" style={{ marginTop: 6 }}>
+                <OpenStatusBadge status={selectedStatus} />
                 <span className="tag">{selectedPlace.category}</span>
                 <span className="tag tag-distance">
                   <MapPin size={12} />
@@ -198,15 +218,23 @@ export function MapPage({
               className="btn btn-secondary btn-sm"
             >
               <ExternalLink size={14} />
-              Google Maps 看評價與導航
+              Google Maps 確認營業與導航
             </a>
           </div>
         </div>
       )}
 
-      {/* Category Filter */}
-      {categories.length > 1 && (
-        <div className="h-scroll" aria-label="附近分類篩選">
+      {/* Category & Open Filter */}
+      {places.length > 0 && (
+        <div className="h-scroll" aria-label="附近篩選">
+          <button
+            id="btn-map-only-open"
+            type="button"
+            className={`chip chip-warm ${onlyOpenNow ? 'active' : ''}`}
+            onClick={() => setOnlyOpenNow((v) => !v)}
+          >
+            只看確定營業中
+          </button>
           <button
             type="button"
             className={`chip ${categoryFilter === null ? 'active' : ''}`}
@@ -263,28 +291,45 @@ export function MapPage({
             正在從 OpenStreetMap 撈取方圓 {formatDistance(radiusMeters)} 內的餐飲店家
           </p>
         </div>
-      ) : visiblePlaces.length === 0 && !error ? (
+      ) : visibleItems.length === 0 && !error ? (
         <div className="empty-state">
-          <div className="empty-title">這個範圍內暫時找不到標記店家</div>
+          <div className="empty-title">
+            {onlyOpenNow
+              ? '目前沒有 OSM 標示營業中的店家'
+              : '這個範圍內暫時找不到標記店家'}
+          </div>
           <p className="empty-desc">
-            試試把搜尋半徑調大到 1km / 2km，或直接使用 Google Maps 搜尋這個位置。
+            {onlyOpenNow
+              ? '部分 OpenStreetMap 店家未填寫營業時間，可取消「只看確定營業中」或改用 Google Maps 查詢。'
+              : '試試把搜尋半徑調大到 1km / 2km，或直接使用 Google Maps 搜尋這個位置。'}
           </p>
-          <a
-            href={googleFallbackUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn btn-primary btn-sm"
-          >
-            <ExternalLink size={14} />
-            在 Google Maps 搜尋此區
-          </a>
+          <div className="row-wrap" style={{ justifyContent: 'center' }}>
+            {onlyOpenNow && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setOnlyOpenNow(false)}
+              >
+                顯示全部附近店家
+              </button>
+            )}
+            <a
+              href={googleFallbackUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-primary btn-sm"
+            >
+              <ExternalLink size={14} />
+              在 Google Maps 搜尋此區
+            </a>
+          </div>
         </div>
       ) : (
         <div className="stack-sm">
           <div className="section-label">
-            附近找到 {visiblePlaces.length} 家（依距離排序）
+            附近找到 {visibleItems.length} 家（依距離排序）
           </div>
-          {visiblePlaces.map((place) => {
+          {visibleItems.map(({ place, openStatus }) => {
             const saved = isPlaceInPocket(place.name);
             return (
               <article
@@ -307,6 +352,7 @@ export function MapPage({
                 </div>
 
                 <div className="row-wrap">
+                  <OpenStatusBadge status={openStatus} compact />
                   <span className="tag">{place.category}</span>
                   {place.address && (
                     <span style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>

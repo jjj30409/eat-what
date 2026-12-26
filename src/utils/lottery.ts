@@ -4,10 +4,15 @@ import type {
   DrawCandidate,
   DrawFilters,
   NearbyPlace,
+  OpenFilterMode,
   Restaurant,
   ScenarioId,
 } from '../types';
 import { buildGoogleMapsSearchUrl } from './maps';
+import {
+  evaluateOpeningStatus,
+  type OpenStatusResult,
+} from './openingHours';
 
 export function getRecentlyEatenSet(
   checkIns: CheckInRecord[],
@@ -40,6 +45,16 @@ export function isClosedOnDay(
 ): boolean {
   if (!closedDays || closedDays.length === 0) return false;
   return closedDays.includes(dayOfWeek);
+}
+
+export function passesOpenFilter(
+  openStatus: OpenStatusResult,
+  mode: OpenFilterMode
+): boolean {
+  if (mode === 'all') return true;
+  if (mode === 'open_only') return openStatus.status === 'open';
+  // Default 'exclude_closed': allow 'open' and 'unknown', filter out confirmed 'closed'
+  return openStatus.status !== 'closed';
 }
 
 export function matchesScenarioForRestaurant(
@@ -106,44 +121,47 @@ export function filterPocketCandidates(
     ? getRecentlyEatenSet(checkIns, avoidRecentDays, now)
     : { ids: new Set<string>(), names: new Set<string>() };
 
-  const today = now.getDay();
+  const results: DrawCandidate[] = [];
 
-  return restaurants
-    .filter((r) => {
-      if (excludedIds.has(r.id)) return false;
-      if (filters.priceTier !== null && r.priceTier !== filters.priceTier) {
-        return false;
-      }
-      if (filters.category !== null && !r.categories.includes(filters.category)) {
-        return false;
-      }
-      if (
-        filters.area !== null &&
-        (r.area || '').trim() !== filters.area.trim()
-      ) {
-        return false;
-      }
-      if (
-        filters.scenario !== null &&
-        !matchesScenarioForRestaurant(r, filters.scenario)
-      ) {
-        return false;
-      }
-      if (filters.avoidClosedToday && isClosedOnDay(r.closedDays, today)) {
-        return false;
-      }
-      if (
-        filters.avoidRecent &&
-        (recent.ids.has(r.id) || recent.names.has(r.name.trim().toLowerCase()))
-      ) {
-        return false;
-      }
-      return true;
-    })
-    .map((r) => ({
+  for (const r of restaurants) {
+    if (excludedIds.has(r.id)) continue;
+    if (filters.priceTier !== null && r.priceTier !== filters.priceTier) {
+      continue;
+    }
+    if (filters.category !== null && !r.categories.includes(filters.category)) {
+      continue;
+    }
+    if (
+      filters.area !== null &&
+      (r.area || '').trim() !== filters.area.trim()
+    ) {
+      continue;
+    }
+    if (
+      filters.scenario !== null &&
+      !matchesScenarioForRestaurant(r, filters.scenario)
+    ) {
+      continue;
+    }
+    if (
+      filters.avoidRecent &&
+      (recent.ids.has(r.id) || recent.names.has(r.name.trim().toLowerCase()))
+    ) {
+      continue;
+    }
+
+    const openStatus = evaluateOpeningStatus(
+      { openingHours: r.openingHours, closedDays: r.closedDays },
+      now
+    );
+    if (!passesOpenFilter(openStatus, filters.openFilterMode)) {
+      continue;
+    }
+
+    results.push({
       id: r.id,
       name: r.name,
-      source: 'pocket' as const,
+      source: 'pocket',
       categories: r.categories,
       priceTier: r.priceTier,
       area: r.area,
@@ -158,8 +176,13 @@ export function filterPocketCandidates(
       notes: r.notes,
       lat: r.lat,
       lng: r.lng,
+      openingHours: r.openingHours,
+      openStatus,
       restaurant: r,
-    }));
+    });
+  }
+
+  return results;
 }
 
 export function filterNearbyCandidates(
@@ -174,30 +197,38 @@ export function filterNearbyCandidates(
     ? getRecentlyEatenSet(checkIns, avoidRecentDays, now)
     : { ids: new Set<string>(), names: new Set<string>() };
 
-  return places
-    .filter((p) => {
-      if (excludedIds.has(p.id)) return false;
-      if (filters.category !== null && p.category !== filters.category) {
-        return false;
-      }
-      if (
-        filters.scenario !== null &&
-        !matchesScenarioForNearby(p, filters.scenario)
-      ) {
-        return false;
-      }
-      if (
-        filters.avoidRecent &&
-        (recent.ids.has(p.id) || recent.names.has(p.name.trim().toLowerCase()))
-      ) {
-        return false;
-      }
-      return true;
-    })
-    .map((p) => ({
+  const results: DrawCandidate[] = [];
+
+  for (const p of places) {
+    if (excludedIds.has(p.id)) continue;
+    if (filters.category !== null && p.category !== filters.category) {
+      continue;
+    }
+    if (
+      filters.scenario !== null &&
+      !matchesScenarioForNearby(p, filters.scenario)
+    ) {
+      continue;
+    }
+    if (
+      filters.avoidRecent &&
+      (recent.ids.has(p.id) || recent.names.has(p.name.trim().toLowerCase()))
+    ) {
+      continue;
+    }
+
+    const openStatus = evaluateOpeningStatus(
+      { openingHours: p.openingHours },
+      now
+    );
+    if (!passesOpenFilter(openStatus, filters.openFilterMode)) {
+      continue;
+    }
+
+    results.push({
       id: p.id,
       name: p.name,
-      source: 'nearby' as const,
+      source: 'nearby',
       categories: [p.category],
       area: p.address,
       mapsUrl: p.mapsUrl,
@@ -205,8 +236,12 @@ export function filterNearbyCandidates(
       lat: p.lat,
       lng: p.lng,
       openingHours: p.openingHours,
+      openStatus,
       nearbyPlace: p,
-    }));
+    });
+  }
+
+  return results;
 }
 
 export function pickRandomCandidate(

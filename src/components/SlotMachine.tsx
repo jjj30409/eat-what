@@ -1,6 +1,9 @@
 import {
+  AlertCircle,
   BookmarkPlus,
   Check,
+  CheckCircle2,
+  Clock,
   Dices,
   ExternalLink,
   MapPin,
@@ -9,8 +12,9 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { PRICE_TIERS } from '../data/constants';
-import type { DrawCandidate } from '../types';
+import type { DrawCandidate, OpenFilterMode } from '../types';
 import { formatDistance } from '../utils/maps';
+import { OpenStatusBadge } from './OpenStatusBadge';
 
 interface SlotMachineProps {
   candidates: DrawCandidate[];
@@ -18,6 +22,9 @@ interface SlotMachineProps {
   isWinnerInPocket: boolean;
   isLoadingPool: boolean;
   skippedCount: number;
+  openFilterMode: OpenFilterMode;
+  relaxedCandidateCount: number;
+  onRelaxToExcludeClosed: () => void;
   onSpinResult: (picked: DrawCandidate) => void;
   onEatThis: (winner: DrawCandidate) => void;
   onSkipAndRedraw: (winner: DrawCandidate) => void;
@@ -31,6 +38,9 @@ export function SlotMachine({
   isWinnerInPocket,
   isLoadingPool,
   skippedCount,
+  openFilterMode,
+  relaxedCandidateCount,
+  onRelaxToExcludeClosed,
   onSpinResult,
   onEatThis,
   onSkipAndRedraw,
@@ -74,7 +84,6 @@ export function SlotMachine({
         return;
       }
 
-      // Ease out the interval so the slot machine slows down naturally
       const delay = 55 + tick * 12;
       timerRef.current = window.setTimeout(runStep, delay);
     };
@@ -99,7 +108,54 @@ export function SlotMachine({
         ? '正在搜尋附近餐廳…'
         : candidates.length > 0
           ? '準備好抽一籤了嗎？'
-          : '目前沒有符合條件的店家';
+          : openFilterMode === 'open_only'
+            ? '目前沒有確定營業中的候選'
+            : '目前沒有符合條件的店家';
+
+  const openCount = candidates.filter((c) => c.openStatus.status === 'open').length;
+
+  const renderAdvisory = (item: DrawCandidate) => {
+    const st = item.openStatus;
+    if (st.status === 'open' && !st.closingSoon) {
+      return (
+        <div className="open-advisory open-advisory-open" id="winner-open-advisory">
+          <CheckCircle2 size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+          <span>
+            依營業時間判斷<strong>目前營業中</strong>（{st.label}）；出發前仍可點 Google Maps 確認是否有臨時公休。
+          </span>
+        </div>
+      );
+    }
+    if (st.status === 'open' && st.closingSoon) {
+      return (
+        <div className="open-advisory open-advisory-closing" id="winner-open-advisory">
+          <Clock size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+          <span>
+            <strong>{st.label}</strong>
+            {st.detail ? `（${st.detail}）` : ''}，建議先確認最後點餐時間，或改抽下一家。
+          </span>
+        </div>
+      );
+    }
+    if (st.status === 'closed') {
+      return (
+        <div className="open-advisory open-advisory-closed" id="winner-open-advisory">
+          <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+          <span>
+            目前判斷為<strong>{st.label}</strong>（因你目前選擇「不限時段」模式）。
+          </span>
+        </div>
+      );
+    }
+    return (
+      <div className="open-advisory open-advisory-unknown" id="winner-open-advisory">
+        <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+        <span>
+          此店家尚未登錄營業時間，建議點下方按鈕至 <strong>Google Maps</strong> 確認當下是否營業。
+        </span>
+      </div>
+    );
+  };
 
   return (
     <section className="slot-stage" aria-label="拉霸抽籤區">
@@ -115,7 +171,9 @@ export function SlotMachine({
               ? winner.source === 'nearby'
                 ? '附近探索抽中'
                 : '今日命定之選'
-              : `候選池共 ${candidates.length} 家`}
+              : `候選池共 ${candidates.length} 家${
+                  openCount > 0 ? `（含 ${openCount} 家確定營業中）` : ''
+                }`}
         </div>
 
         <h2 className="slot-name" id="slot-result-name">
@@ -124,6 +182,7 @@ export function SlotMachine({
 
         {!spinning && winner && (
           <div className="slot-meta">
+            <OpenStatusBadge status={winner.openStatus} />
             {winner.categories.map((cat) => (
               <span key={cat} className="tag">
                 {cat}
@@ -151,34 +210,38 @@ export function SlotMachine({
         )}
       </div>
 
-      {!spinning && winner && (winner.mustOrder || winner.area || winner.notes || winner.openingHours) && (
-        <div className="slot-details">
-          {winner.mustOrder && (
-            <div>
-              <strong>必點推薦：</strong>
-              {winner.mustOrder}
-            </div>
-          )}
-          {winner.area && (
-            <div>
-              <strong>地點／區域：</strong>
-              {winner.area}
-            </div>
-          )}
-          {winner.openingHours && (
-            <div>
-              <strong>OSM 營業時間：</strong>
-              {winner.openingHours}
-            </div>
-          )}
-          {winner.notes && (
-            <div>
-              <strong>備註：</strong>
-              {winner.notes}
-            </div>
-          )}
-        </div>
-      )}
+      {!spinning && winner && renderAdvisory(winner)}
+
+      {!spinning &&
+        winner &&
+        (winner.mustOrder || winner.area || winner.notes || winner.openingHours) && (
+          <div className="slot-details">
+            {winner.openingHours && (
+              <div>
+                <strong>營業時間：</strong>
+                {winner.openingHours}
+              </div>
+            )}
+            {winner.mustOrder && (
+              <div>
+                <strong>必點推薦：</strong>
+                {winner.mustOrder}
+              </div>
+            )}
+            {winner.area && (
+              <div>
+                <strong>地點／區域：</strong>
+                {winner.area}
+              </div>
+            )}
+            {winner.notes && (
+              <div>
+                <strong>備註：</strong>
+                {winner.notes}
+              </div>
+            )}
+          </div>
+        )}
 
       {!spinning && winner ? (
         <div className="stack-sm">
@@ -210,10 +273,14 @@ export function SlotMachine({
               href={winner.mapsUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="btn btn-soft btn-sm"
+              className={`btn btn-sm ${
+                winner.openStatus.status === 'unknown' ? 'btn-herb' : 'btn-soft'
+              }`}
             >
               <ExternalLink size={15} />
-              在 Google Maps 看營業與導航
+              {winner.openStatus.status === 'unknown'
+                ? '去 Google Maps 確認是否營業'
+                : '在 Google Maps 看評價與導航'}
             </a>
 
             {winner.source === 'nearby' && (
@@ -246,6 +313,19 @@ export function SlotMachine({
                 ? '幫我決定！抽一籤'
                 : '沒有可抽店家'}
           </button>
+
+          {candidates.length === 0 &&
+            openFilterMode === 'open_only' &&
+            relaxedCandidateCount > 0 && (
+              <button
+                id="btn-relax-open-mode"
+                type="button"
+                className="btn btn-soft btn-sm"
+                onClick={onRelaxToExcludeClosed}
+              >
+                改為「排除休息中」以包含 {relaxedCandidateCount} 家未填營業時間的店
+              </button>
+            )}
 
           {skippedCount > 0 && (
             <button

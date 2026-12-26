@@ -85,9 +85,9 @@ export function useAppState() {
         priceTier,
         area: place.address,
         mapsUrl: place.mapsUrl,
+        openingHours: place.openingHours,
         lat: place.lat,
         lng: place.lng,
-        notes: place.openingHours ? `營業時間：${place.openingHours}` : undefined,
         createdAt: new Date().toISOString(),
       };
       setRestaurants((prev) => [created, ...prev]);

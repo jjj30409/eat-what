@@ -1,5 +1,6 @@
 import {
   BookMarked,
+  Clock,
   Compass,
   Filter,
   LocateFixed,
@@ -20,6 +21,7 @@ import type {
   DrawFilters,
   DrawSource,
   NearbyPlace,
+  OpenFilterMode,
   PriceTier,
   Restaurant,
   ScenarioId,
@@ -49,6 +51,12 @@ interface DrawPageProps {
   onGoToMap: () => void;
 }
 
+const OPEN_MODE_OPTIONS: { value: OpenFilterMode; label: string }[] = [
+  { value: 'exclude_closed', label: '排除休息中' },
+  { value: 'open_only', label: '嚴格：只抽營業中' },
+  { value: 'all', label: '不限時段' },
+];
+
 export function DrawPage({
   restaurants,
   checkIns,
@@ -77,24 +85,34 @@ export function DrawPage({
     area: null,
     scenario: null,
     avoidRecent: settings.avoidRecentDays > 0,
-    avoidClosedToday: settings.avoidClosedToday,
+    openFilterMode: settings.openFilterMode,
   });
   const [showMoreFilters, setShowMoreFilters] = useState(false);
   const [excludedIds, setExcludedIds] = useState<Set<string>>(new Set());
   const [winner, setWinner] = useState<DrawCandidate | null>(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
-  // Sync avoid flags if user changed settings
+  // Refresh open/closed evaluation once per minute so status stays live
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
   useEffect(() => {
     setFilters((prev) => ({
       ...prev,
       avoidRecent: settings.avoidRecentDays > 0,
-      avoidClosedToday: settings.avoidClosedToday,
+      openFilterMode: settings.openFilterMode,
     }));
-  }, [settings.avoidRecentDays, settings.avoidClosedToday]);
+  }, [settings.avoidRecentDays, settings.openFilterMode]);
 
-  // Auto-fetch nearby places when switching to nearby mode for the first time
   useEffect(() => {
-    if (source === 'nearby' && nearbyPlaces.length === 0 && !loadingNearby && !nearbyError) {
+    if (
+      source === 'nearby' &&
+      nearbyPlaces.length === 0 &&
+      !loadingNearby &&
+      !nearbyError
+    ) {
       onRequestLocation();
     }
   }, [source, nearbyPlaces.length, loadingNearby, nearbyError, onRequestLocation]);
@@ -117,6 +135,8 @@ export function DrawPage({
     return Array.from(set);
   }, [restaurants]);
 
+  const nowDate = useMemo(() => new Date(nowTick), [nowTick]);
+
   const candidates = useMemo(() => {
     if (source === 'pocket') {
       return filterPocketCandidates(
@@ -124,7 +144,8 @@ export function DrawPage({
         filters,
         checkIns,
         settings.avoidRecentDays,
-        excludedIds
+        excludedIds,
+        nowDate
       );
     }
     return filterNearbyCandidates(
@@ -132,7 +153,8 @@ export function DrawPage({
       filters,
       checkIns,
       settings.avoidRecentDays,
-      excludedIds
+      excludedIds,
+      nowDate
     );
   }, [
     source,
@@ -142,6 +164,42 @@ export function DrawPage({
     checkIns,
     settings.avoidRecentDays,
     excludedIds,
+    nowDate,
+  ]);
+
+  const relaxedCandidateCount = useMemo(() => {
+    if (filters.openFilterMode !== 'open_only') return 0;
+    const relaxedFilters: DrawFilters = {
+      ...filters,
+      openFilterMode: 'exclude_closed',
+    };
+    if (source === 'pocket') {
+      return filterPocketCandidates(
+        restaurants,
+        relaxedFilters,
+        checkIns,
+        settings.avoidRecentDays,
+        excludedIds,
+        nowDate
+      ).length;
+    }
+    return filterNearbyCandidates(
+      nearbyPlaces,
+      relaxedFilters,
+      checkIns,
+      settings.avoidRecentDays,
+      excludedIds,
+      nowDate
+    ).length;
+  }, [
+    source,
+    restaurants,
+    nearbyPlaces,
+    filters,
+    checkIns,
+    settings.avoidRecentDays,
+    excludedIds,
+    nowDate,
   ]);
 
   const switchSource = (next: DrawSource) => {
@@ -162,6 +220,11 @@ export function DrawPage({
       ...prev,
       scenario: prev.scenario === id ? null : id,
     }));
+  };
+
+  const changeOpenFilterMode = (mode: OpenFilterMode) => {
+    setWinner(null);
+    setFilters((prev) => ({ ...prev, openFilterMode: mode }));
   };
 
   const handleSkipAndRedraw = (skipped: DrawCandidate) => {
@@ -190,7 +253,7 @@ export function DrawPage({
         <div>
           <h1 className="page-title">今天吃什麼？</h1>
           <p className="page-subtitle">
-            選個情境或直接開抽，3 秒終結選擇困難
+            依當下時間自動確認營業狀態，3 秒終結選擇困難
           </p>
         </div>
         <button
@@ -279,6 +342,38 @@ export function DrawPage({
         </div>
       )}
 
+      {/* Prominent Open-Now Filter Bar */}
+      <section aria-label="當下營業狀態篩選" className="stack-sm">
+        <div className="row-between" style={{ flexWrap: 'wrap' }}>
+          <span className="row" style={{ gap: 6, fontSize: '0.82rem', fontWeight: 700, color: 'var(--ink-secondary)' }}>
+            <Clock size={15} color="var(--accent-terracotta)" />
+            當下營業過濾
+          </span>
+          <span style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
+            {filters.openFilterMode === 'exclude_closed'
+              ? '自動排除打烊／午休／公休，保留待確認店家'
+              : filters.openFilterMode === 'open_only'
+                ? '嚴格模式：只抽明確營業中的店家'
+                : '不限時段，適合提前規劃下餐'}
+          </span>
+        </div>
+        <div className="row-wrap">
+          {OPEN_MODE_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              id={`open-mode-${opt.value}`}
+              type="button"
+              className={`chip chip-warm ${
+                filters.openFilterMode === opt.value ? 'active' : ''
+              }`}
+              onClick={() => changeOpenFilterMode(opt.value)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </section>
+
       {/* Quick Scenarios */}
       <section aria-label="快捷情境一鍵抽">
         <div className="row-between" style={{ marginBottom: 8 }}>
@@ -355,6 +450,9 @@ export function DrawPage({
           isWinnerInPocket={winner ? isPlaceInPocket(winner.name) : false}
           isLoadingPool={source === 'nearby' && loadingNearby}
           skippedCount={excludedIds.size}
+          openFilterMode={filters.openFilterMode}
+          relaxedCandidateCount={relaxedCandidateCount}
+          onRelaxToExcludeClosed={() => changeOpenFilterMode('exclude_closed')}
           onSpinResult={setWinner}
           onEatThis={handleEatThis}
           onSkipAndRedraw={handleSkipAndRedraw}
@@ -505,33 +603,6 @@ export function DrawPage({
                 <span className="switch-thumb" />
               </button>
             </div>
-
-            {source === 'pocket' && (
-              <div className="toggle-row">
-                <div>
-                  <div style={{ fontSize: '0.88rem', fontWeight: 600 }}>
-                    自動避開今日公休
-                  </div>
-                  <div className="field-hint">
-                    排除已標記今天公休的口袋餐廳
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={filters.avoidClosedToday}
-                  className={`switch ${filters.avoidClosedToday ? 'checked' : ''}`}
-                  onClick={() =>
-                    setFilters((p) => ({
-                      ...p,
-                      avoidClosedToday: !p.avoidClosedToday,
-                    }))
-                  }
-                >
-                  <span className="switch-thumb" />
-                </button>
-              </div>
-            )}
           </div>
         )}
       </section>

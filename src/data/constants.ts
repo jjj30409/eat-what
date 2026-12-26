@@ -86,9 +86,17 @@ export const AVOID_DAYS_OPTIONS = [
   { value: 14, label: '14 天' },
 ] as const;
 
+export const OPENING_HOURS_PRESETS = [
+  { label: '午晚兩段', value: '11:30-14:30, 17:30-21:00' },
+  { label: '全天營業', value: '11:00-21:00' },
+  { label: '早午餐', value: '08:00-15:00' },
+  { label: '晚餐宵夜', value: '17:00-01:00' },
+  { label: '24 小時', value: '24/7' },
+] as const;
+
 export const DEFAULT_SETTINGS: AppSettings = {
   avoidRecentDays: 3,
-  avoidClosedToday: true,
+  openFilterMode: 'exclude_closed',
   defaultRadiusMeters: 500,
 };
 
@@ -107,6 +115,7 @@ export const DEMO_RESTAURANTS: Restaurant[] = [
     area: '中山區',
     mustOrder: '煙燻鵝肉、鵝油拌飯',
     rating: 5,
+    openingHours: '11:30-21:00',
     closedDays: [],
     scenarios: ['budget', 'solo'],
     notes: '用餐尖峰建議先抽號碼牌，拌飯必點',
@@ -121,6 +130,7 @@ export const DEMO_RESTAURANTS: Restaurant[] = [
     area: '信義區',
     mustOrder: '淡麗柑橘蛤蜊拉麵',
     rating: 5,
+    openingHours: '11:30-14:00, 17:00-20:30',
     closedDays: [1],
     scenarios: ['solo', 'treat'],
     notes: '湯頭清爽帶柑橘香，一個人吃很舒服',
@@ -135,6 +145,7 @@ export const DEMO_RESTAURANTS: Restaurant[] = [
     area: '公司附近',
     mustOrder: '炸排骨飯、椒麻雞飯',
     rating: 4,
+    openingHours: '10:30-20:30',
     closedDays: [],
     scenarios: ['budget', 'solo'],
     notes: '不想動腦時的穩定便當選擇',
@@ -149,6 +160,7 @@ export const DEMO_RESTAURANTS: Restaurant[] = [
     area: '大安區',
     mustOrder: '果凍鴨血、嫩豆腐、美國翼板牛',
     rating: 5,
+    openingHours: '12:00-01:00',
     closedDays: [],
     scenarios: ['treat', 'latenight'],
     notes: '週末或領薪水犒賞自己，記得提前訂位',
@@ -163,6 +175,7 @@ export const DEMO_RESTAURANTS: Restaurant[] = [
     area: '師大商圈',
     mustOrder: '蒜味鹽酥雞、炸四季豆、甜不辣',
     rating: 4,
+    openingHours: '12:00-00:30',
     closedDays: [],
     scenarios: ['budget', 'latenight'],
     notes: '蒜香味超足，深夜嘴饞首選',

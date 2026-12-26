@@ -9,10 +9,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { OpenStatusBadge } from '../components/OpenStatusBadge';
 import { DAYS_OF_WEEK, PRICE_TIERS } from '../data/constants';
 import type { CheckInRecord, PriceTier, Restaurant, SortMode } from '../types';
 import { getLastEatenTimestamp } from '../utils/lottery';
 import { buildGoogleMapsSearchUrl } from '../utils/maps';
+import { evaluateOpeningStatus } from '../utils/openingHours';
 
 interface PocketPageProps {
   restaurants: Restaurant[];
@@ -246,6 +248,10 @@ export function PocketPage({
                   mapsUrl: item.mapsUrl,
                 });
                 const closedText = formatClosedDays(item.closedDays);
+                const openStatus = evaluateOpeningStatus({
+                  openingHours: item.openingHours,
+                  closedDays: item.closedDays,
+                });
 
                 return (
                   <article key={item.id} className="restaurant-card">
@@ -283,6 +289,7 @@ export function PocketPage({
                     </div>
 
                     <div className="row-wrap">
+                      <OpenStatusBadge status={openStatus} compact />
                       <span className="tag tag-price">
                         {PRICE_TIERS[item.priceTier].symbol}{' '}
                         {PRICE_TIERS[item.priceTier].label}
@@ -301,7 +308,7 @@ export function PocketPage({
                       )}
                     </div>
 
-                    {(item.mustOrder || closedText || item.notes) && (
+                    {(item.openingHours || item.mustOrder || closedText || item.notes) && (
                       <div
                         style={{
                           fontSize: '0.84rem',
@@ -311,6 +318,12 @@ export function PocketPage({
                           gap: 3,
                         }}
                       >
+                        {item.openingHours && (
+                          <div>
+                            <strong>營業：</strong>
+                            {item.openingHours}
+                          </div>
+                        )}
                         {item.mustOrder && (
                           <div>
                             <strong>必點：</strong>

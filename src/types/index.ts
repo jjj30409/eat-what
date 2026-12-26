@@ -1,8 +1,12 @@
+import type { OpenStatusResult } from '../utils/openingHours';
+
 export type PriceTier = 1 | 2 | 3;
 
 export type ScenarioId = 'budget' | 'solo' | 'treat' | 'latenight';
 
 export type DrawSource = 'pocket' | 'nearby';
+
+export type OpenFilterMode = 'exclude_closed' | 'open_only' | 'all';
 
 export type NavTab = 'draw' | 'map' | 'pocket' | 'history';
 
@@ -17,6 +21,7 @@ export interface Restaurant {
   mustOrder?: string;
   rating?: number; // 1 to 5
   mapsUrl?: string;
+  openingHours?: string; // e.g. "11:30-14:30, 17:30-21:00" or "24/7" or OSM syntax
   closedDays?: number[]; // 0 = Sunday, 1 = Monday, ..., 6 = Saturday
   scenarios?: ScenarioId[];
   notes?: string;
@@ -52,7 +57,7 @@ export interface CheckInRecord {
 
 export interface AppSettings {
   avoidRecentDays: number; // 0 = off, 1, 3, 7, 14
-  avoidClosedToday: boolean;
+  openFilterMode: OpenFilterMode;
   defaultRadiusMeters: number; // 300, 500, 1000, 2000
 }
 
@@ -62,7 +67,7 @@ export interface DrawFilters {
   area: string | null;
   scenario: ScenarioId | null;
   avoidRecent: boolean;
-  avoidClosedToday: boolean;
+  openFilterMode: OpenFilterMode;
 }
 
 export interface BackupPayload {
@@ -89,6 +94,7 @@ export interface DrawCandidate {
   lat?: number;
   lng?: number;
   openingHours?: string;
+  openStatus: OpenStatusResult;
   restaurant?: Restaurant;
   nearbyPlace?: NearbyPlace;
 }

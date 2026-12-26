@@ -889,3 +889,89 @@ a {
   background: var(--border-hairline);
   margin: 4px 0;
 }
+
+/* Live Open Status Badges */
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.status-open {
+  background: var(--accent-herb-soft);
+  color: #2A5734;
+}
+
+.status-open .status-dot {
+  background: var(--accent-herb);
+}
+
+.status-closing {
+  background: var(--accent-saffron-soft);
+  color: #8D590A;
+}
+
+.status-closing .status-dot {
+  background: var(--accent-saffron);
+}
+
+.status-closed {
+  background: #FDECEA;
+  color: #A82D26;
+}
+
+.status-closed .status-dot {
+  background: var(--accent-crimson);
+}
+
+.status-unknown {
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+}
+
+.status-unknown .status-dot {
+  background: var(--ink-muted);
+}
+
+.open-advisory {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.open-advisory-open {
+  background: var(--accent-herb-soft);
+  color: #2A5734;
+}
+
+.open-advisory-closing {
+  background: var(--accent-saffron-soft);
+  color: #8D590A;
+}
+
+.open-advisory-unknown {
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+}
+
+.open-advisory-closed {
+  background: #FDECEA;
+  color: #A82D26;
+}
+
