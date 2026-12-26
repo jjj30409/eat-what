@@ -282,3 +282,70 @@ out center 80;
     ? lastError
     : new Error('無法取得附近店家資料，請稍後再試或改用 Google Maps 搜尋');
 }
+
+export interface SearchLocationResult {
+  id: string;
+  name: string;
+  displayName: string;
+  lat: number;
+  lng: number;
+}
+
+interface NominatimItem {
+  place_id: number;
+  display_name: string;
+  name?: string;
+  lat: string;
+  lon: string;
+}
+
+export async function searchLocationByQuery(
+  query: string,
+  signal?: AbortSignal
+): Promise<SearchLocationResult[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+
+  const fetchNominatim = async (restrictTaiwan: boolean) => {
+    const params = new URLSearchParams({
+      format: 'json',
+      q: trimmed,
+      limit: '5',
+      'accept-language': 'zh-TW,zh,en',
+    });
+    if (restrictTaiwan) {
+      params.set('countrycodes', 'tw');
+    }
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?${params.toString()}`,
+      { signal }
+    );
+    if (!res.ok) {
+      throw new Error(`地點搜尋服務暫時無法使用 (HTTP ${res.status})`);
+    }
+    return (await res.json()) as NominatimItem[];
+  };
+
+  let items = await fetchNominatim(true);
+  if (items.length === 0) {
+    items = await fetchNominatim(false);
+  }
+
+  return items
+    .map((item) => {
+      const lat = Number(item.lat);
+      const lng = Number(item.lon);
+      if (Number.isNaN(lat) || Number.isNaN(lng)) return null;
+      const shortName =
+        item.name?.trim() || item.display_name.split(',')[0]?.trim() || trimmed;
+      return {
+        id: `nom-${item.place_id}`,
+        name: shortName,
+        displayName: item.display_name,
+        lat,
+        lng,
+      };
+    })
+    .filter((v): v is SearchLocationResult => v !== null);
+}
+

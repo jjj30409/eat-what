@@ -7,6 +7,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { LocationSearchBar } from '../components/LocationSearchBar';
 import { NearbyMap } from '../components/NearbyMap';
 import { OpenStatusBadge } from '../components/OpenStatusBadge';
 import { RADIUS_OPTIONS } from '../data/constants';
@@ -22,11 +23,14 @@ interface MapPageProps {
   radiusMeters: number;
   places: NearbyPlace[];
   loadingPlaces: boolean;
+  isLocating: boolean;
   error: string | null;
   locationNote: string;
+  locationHelp: string | null;
   isPlaceInPocket: (name: string) => boolean;
+  onEnsureNearbyLoaded: () => void;
   onRequestLocation: () => void;
-  onSelectPin: (lat: number, lng: number) => void;
+  onSelectPin: (lat: number, lng: number, label?: string) => void;
   onChangeRadius: (radius: number) => void;
   onRefresh: () => void;
   onSavePlace: (place: NearbyPlace) => void;
@@ -37,9 +41,12 @@ export function MapPage({
   radiusMeters,
   places,
   loadingPlaces,
+  isLocating,
   error,
   locationNote,
+  locationHelp,
   isPlaceInPocket,
+  onEnsureNearbyLoaded,
   onRequestLocation,
   onSelectPin,
   onChangeRadius,
@@ -50,12 +57,10 @@ export function MapPage({
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
   const [onlyOpenNow, setOnlyOpenNow] = useState(false);
 
-  // Trigger initial search if empty
+  // Trigger initial nearby load at most once
   useEffect(() => {
-    if (places.length === 0 && !loadingPlaces && !error) {
-      onRequestLocation();
-    }
-  }, [places.length, loadingPlaces, error, onRequestLocation]);
+    onEnsureNearbyLoaded();
+  }, [onEnsureNearbyLoaded]);
 
   const placesWithStatus = useMemo(
     () =>
@@ -89,7 +94,7 @@ export function MapPage({
         <div>
           <h1 className="page-title">附近美食探索</h1>
           <p className="page-subtitle">
-            點擊或拖曳黑色圖釘可自由探索任何區域，免 API Key 免費使用
+            定位、輸入地名或點擊／拖曳黑色圖釘皆可探索周邊餐廳
           </p>
         </div>
         <button
@@ -97,14 +102,14 @@ export function MapPage({
           type="button"
           className="btn btn-primary btn-sm"
           onClick={onRequestLocation}
-          disabled={loadingPlaces}
+          disabled={isLocating}
         >
           <LocateFixed size={15} />
-          我的位置
+          {isLocating ? '定位中…' : '定位我的位置'}
         </button>
       </div>
 
-      {/* Radius & status bar */}
+      {/* Location search & radius status bar */}
       <div className="card-subtle stack-sm">
         <div className="row-between" style={{ flexWrap: 'wrap' }}>
           <span style={{ fontSize: '0.82rem', color: 'var(--ink-secondary)' }}>
@@ -120,6 +125,19 @@ export function MapPage({
             重新搜尋
           </button>
         </div>
+
+        {locationHelp && (
+          <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
+            💡 {locationHelp}
+          </div>
+        )}
+
+        <LocationSearchBar
+          onPickLocation={(lat, lng, label) => {
+            setSelectedPlace(null);
+            onSelectPin(lat, lng, label);
+          }}
+        />
 
         <div className="row-between" style={{ flexWrap: 'wrap' }}>
           <div className="row-wrap">

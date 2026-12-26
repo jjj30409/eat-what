@@ -129,12 +129,16 @@ export function App() {
             settings={app.settings}
             nearbyPlaces={nearby.places}
             loadingNearby={nearby.loadingPlaces}
+            isLocating={nearby.isLocating}
             nearbyError={nearby.error}
             radiusMeters={nearby.radiusMeters}
             locationNote={nearby.locationNote}
+            locationHelp={nearby.locationHelp}
             hasUserLocation={nearby.hasUserLocation}
             isPlaceInPocket={app.isPlaceInPocket}
-            onRequestLocation={() => nearby.requestLocation()}
+            onEnsureNearbyLoaded={nearby.ensureInitialLoaded}
+            onRequestLocation={nearby.requestLocation}
+            onSelectLocation={nearby.selectPinLocation}
             onChangeRadius={(r) => {
               nearby.changeRadius(r);
               app.updateSettings({ defaultRadiusMeters: r });
@@ -156,16 +160,19 @@ export function App() {
             radiusMeters={nearby.radiusMeters}
             places={nearby.places}
             loadingPlaces={nearby.loadingPlaces}
+            isLocating={nearby.isLocating}
             error={nearby.error}
             locationNote={nearby.locationNote}
+            locationHelp={nearby.locationHelp}
             isPlaceInPocket={app.isPlaceInPocket}
-            onRequestLocation={() => nearby.requestLocation()}
-            onSelectPin={(lat, lng) => nearby.selectPinLocation(lat, lng)}
+            onEnsureNearbyLoaded={nearby.ensureInitialLoaded}
+            onRequestLocation={nearby.requestLocation}
+            onSelectPin={nearby.selectPinLocation}
             onChangeRadius={(r) => {
               nearby.changeRadius(r);
               app.updateSettings({ defaultRadiusMeters: r });
             }}
-            onRefresh={() => void nearby.refreshNearby()}
+            onRefresh={nearby.refreshNearby}
             onSavePlace={handleSaveNearbyPlace}
           />
         )}

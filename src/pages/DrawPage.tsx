@@ -8,6 +8,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { LocationSearchBar } from '../components/LocationSearchBar';
 import { SlotMachine } from '../components/SlotMachine';
 import {
   PRICE_TIERS,
@@ -37,12 +38,16 @@ interface DrawPageProps {
   settings: AppSettings;
   nearbyPlaces: NearbyPlace[];
   loadingNearby: boolean;
+  isLocating: boolean;
   nearbyError: string | null;
   radiusMeters: number;
   locationNote: string;
+  locationHelp: string | null;
   hasUserLocation: boolean;
   isPlaceInPocket: (name: string) => boolean;
+  onEnsureNearbyLoaded: () => void;
   onRequestLocation: () => void;
+  onSelectLocation: (lat: number, lng: number, label: string) => void;
   onChangeRadius: (radius: number) => void;
   onCheckIn: (candidate: DrawCandidate) => void;
   onSaveNearby: (candidate: DrawCandidate) => void;
@@ -63,12 +68,16 @@ export function DrawPage({
   settings,
   nearbyPlaces,
   loadingNearby,
+  isLocating,
   nearbyError,
   radiusMeters,
   locationNote,
+  locationHelp,
   hasUserLocation,
   isPlaceInPocket,
+  onEnsureNearbyLoaded,
   onRequestLocation,
+  onSelectLocation,
   onChangeRadius,
   onCheckIn,
   onSaveNearby,
@@ -107,15 +116,10 @@ export function DrawPage({
   }, [settings.avoidRecentDays, settings.openFilterMode]);
 
   useEffect(() => {
-    if (
-      source === 'nearby' &&
-      nearbyPlaces.length === 0 &&
-      !loadingNearby &&
-      !nearbyError
-    ) {
-      onRequestLocation();
+    if (source === 'nearby') {
+      onEnsureNearbyLoaded();
     }
-  }, [source, nearbyPlaces.length, loadingNearby, nearbyError, onRequestLocation]);
+  }, [source, onEnsureNearbyLoaded]);
 
   const availableCategories = useMemo(() => {
     const set = new Set<string>();
@@ -304,14 +308,20 @@ export function DrawPage({
             <button
               id="btn-relocate-draw"
               type="button"
-              className="btn btn-secondary btn-sm"
+              className="btn btn-primary btn-sm"
               onClick={onRequestLocation}
-              disabled={loadingNearby}
+              disabled={isLocating}
             >
               <LocateFixed size={14} />
-              {loadingNearby ? '搜尋中…' : '重新定位'}
+              {isLocating ? '定位中…' : '定位我的位置'}
             </button>
           </div>
+          {locationHelp && (
+            <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
+              💡 {locationHelp}
+            </div>
+          )}
+          <LocationSearchBar onPickLocation={onSelectLocation} />
           <div className="row-between" style={{ flexWrap: 'wrap' }}>
             <div className="row-wrap">
               {RADIUS_OPTIONS.map((r) => (
