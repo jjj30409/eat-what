@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_MAP_CENTER } from '../data/constants';
 import type { NearbyPlace } from '../types';
-import { fetchNearbyPlaces } from '../utils/maps';
+import {
+  fetchApproximateIpLocation,
+  fetchNearbyPlaces,
+} from '../utils/maps';
 
 export type LocationStatus =
   | 'idle'
@@ -54,12 +57,77 @@ function saveLastLocation(loc: SavedLocation): void {
   }
 }
 
-function getGeolocationPosition(
-  options: PositionOptions
+/**
+ * Chrome-safe geolocation wrapper:
+ * Uses watchPosition + a hard JS setTimeout guard so browsers whose native
+ * geolocation callback silently hangs (e.g. Chrome on macOS/iOS when system
+ * Location Services are off) can NEVER leave the UI stuck on "定位中…".
+ */
+function getPositionWithHardTimeout(
+  options: PositionOptions,
+  hardTimeoutMs: number
 ): Promise<GeolocationPosition> {
   return new Promise((resolve, reject) => {
-    navigator.geolocation.getCurrentPosition(resolve, reject, options);
+    let settled = false;
+    let watchId: number | null = null;
+
+    const cleanup = () => {
+      if (watchId !== null) {
+        try {
+          navigator.geolocation.clearWatch(watchId);
+        } catch {
+          // ignore
+        }
+        watchId = null;
+      }
+      window.clearTimeout(timer);
+    };
+
+    const timer = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject({ code: 3, message: '定位等待逾時' });
+    }, hardTimeoutMs);
+
+    try {
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve(pos);
+        },
+        (err) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(err);
+        },
+        options
+      );
+    } catch (err) {
+      if (!settled) {
+        settled = true;
+        cleanup();
+        reject(err);
+      }
+    }
   });
+}
+
+async function checkPermissionState(): Promise<PermissionState | null> {
+  if (typeof navigator === 'undefined' || !navigator.permissions?.query) {
+    return null;
+  }
+  try {
+    const status = await navigator.permissions.query({
+      name: 'geolocation' as PermissionName,
+    });
+    return status.state;
+  } catch {
+    return null;
+  }
 }
 
 export function useNearbyPlaces(defaultRadiusMeters: number) {
@@ -143,82 +211,81 @@ export function useNearbyPlaces(defaultRadiusMeters: number) {
         return;
       }
 
-      if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-        setLocationStatus('unavailable');
-        setLocationNote('此瀏覽器不支援 GPS 定位，請改用搜尋地名或點擊地圖選點');
-        setLocationHelp(null);
-        void searchAt(centerRef.current.lat, centerRef.current.lng, targetRadius);
-        return;
-      }
-
       locatingRef.current = true;
       setLocationStatus('locating');
       setLocationNote('正在取得你的目前位置…');
       setLocationHelp(null);
 
       try {
-        let pos: GeolocationPosition;
-        try {
-          // Stage 1: Fast network/cached or standard GPS fix
-          pos = await getGeolocationPosition({
-            enableHighAccuracy: true,
-            timeout: 8000,
-            maximumAge: 60000,
-          });
-        } catch (firstErr) {
-          const code = (firstErr as GeolocationPositionError | undefined)?.code;
-          if (code === 1) {
-            // PERMISSION_DENIED — no point retrying
-            throw firstErr;
-          }
-          // Stage 2: Indoor Wi-Fi / cell-tower fallback (more forgiving)
-          pos = await getGeolocationPosition({
-            enableHighAccuracy: false,
-            timeout: 12000,
-            maximumAge: 300000,
-          });
+        const hasGeo =
+          typeof navigator !== 'undefined' && 'geolocation' in navigator;
+        const permState = await checkPermissionState();
+
+        if (hasGeo && permState !== 'denied') {
+          // Use fast network/coarse location FIRST (fixes Chrome hanging on enableHighAccuracy: true)
+          const pos = await getPositionWithHardTimeout(
+            {
+              enableHighAccuracy: false,
+              timeout: 5000,
+              maximumAge: 180000,
+            },
+            5500
+          );
+
+          const next = {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+          };
+          const accuracyM = Math.round(pos.coords.accuracy || 0);
+          const label =
+            accuracyM > 0 && accuracyM <= 2000
+              ? `已定位至目前位置（精準度約 ${accuracyM}m）`
+              : '已定位至目前位置';
+
+          setCenter(next);
+          setHasUserLocation(true);
+          setLocationStatus('ready');
+          setLocationNote(label);
+          setLocationHelp(null);
+          saveLastLocation({ ...next, label: '上次定位位置' });
+          void searchAt(next.lat, next.lng, targetRadius);
+          return;
         }
 
-        const next = {
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-        };
-        const accuracyM = Math.round(pos.coords.accuracy || 0);
-        const label =
-          accuracyM > 0 && accuracyM <= 2000
-            ? `已定位至目前位置（精準度約 ${accuracyM}m）`
-            : '已定位至目前位置';
-
-        setCenter(next);
-        setHasUserLocation(true);
-        setLocationStatus('ready');
-        setLocationNote(label);
-        setLocationHelp(null);
-        saveLastLocation({ ...next, label: '上次定位位置' });
-        void searchAt(next.lat, next.lng, targetRadius);
+        // Permission was explicitly denied -> throw code 1 to trigger IP fallback + clear guidance
+        throw { code: permState === 'denied' ? 1 : 2 };
       } catch (err) {
-        const geoErr = err as GeolocationPositionError | undefined;
-        const code = geoErr?.code;
-        if (code === 1) {
-          setLocationStatus('denied');
-          setLocationNote('定位權限未開啟，目前改顯示預設／上次位置');
+        const code = (err as { code?: number } | undefined)?.code;
+        const isDenied = code === 1;
+
+        // Automatic free IP geolocation fallback so Chrome / blocked GPS never leaves user stuck!
+        setLocationNote('GPS 無法取得，正在改用網路位置估計附近區域…');
+        const ipLoc = await fetchApproximateIpLocation();
+
+        if (ipLoc) {
+          setCenter({ lat: ipLoc.lat, lng: ipLoc.lng });
+          setHasUserLocation(true);
+          setLocationStatus(isDenied ? 'denied' : 'ready');
+          setLocationNote(`${ipLoc.label}（誤差較大，建議微調）`);
           setLocationHelp(
-            '若使用 iPhone Safari，請至「設定 → 隱私權與安全性 → 定位服務 → Safari 網站」改為「使用 App 期間」，並避免在 LINE／IG 內建瀏覽器開啟；你也可以直接輸入地名或點擊地圖選點！'
+            isDenied
+              ? 'Chrome 定位權限未開啟：請點網址列左側圖示 → 開啟「位置」權限（iPhone 亦需在「設定 → Chrome → 位置」開啟）；已先以網路位置顯示附近區域，也可直接輸入地名或點地圖精準選點。'
+              : 'Chrome 瀏覽器暫時無法取得 GPS（常見於電腦或 iOS Chrome 系統定位未開），已先改用網路 IP 定位至你的區域；請輸入附近地名或點擊地圖圖釘以獲得最準確的 500m 推薦！'
           );
-        } else if (code === 3) {
-          setLocationStatus('unavailable');
-          setLocationNote('取得 GPS 訊號逾時，可改用輸入地名或點擊地圖選點');
-          setLocationHelp(
-            '在室內或高樓區 GPS 容易逾時，建議直接輸入附近捷運站／商圈名稱，或點地圖任意位置。'
-          );
+          saveLastLocation({ lat: ipLoc.lat, lng: ipLoc.lng, label: ipLoc.label });
+          void searchAt(ipLoc.lat, ipLoc.lng, targetRadius);
         } else {
-          setLocationStatus('unavailable');
-          setLocationNote('裝置暫時回傳不到位置訊號，請改輸入地名或點擊地圖選點');
-          setLocationHelp(
-            '若使用電腦瀏覽器，請確認系統定位服務已開啟；或直接輸入地名（如「信義區」、「台中車站」）立即搜尋。'
+          setLocationStatus(isDenied ? 'denied' : 'unavailable');
+          setLocationNote(
+            isDenied
+              ? '瀏覽器定位權限被拒絕，已顯示預設／上次位置'
+              : '瀏覽器定位逾時，請直接輸入地名或點擊地圖選點'
           );
+          setLocationHelp(
+            '若使用 Chrome：請確認手機「設定 → Chrome → 位置」與網址列「位置權限」已允許；或直接在下方輸入附近捷運站／行政區名稱即可立刻搜尋。'
+          );
+          void searchAt(centerRef.current.lat, centerRef.current.lng, targetRadius);
         }
-        void searchAt(centerRef.current.lat, centerRef.current.lng, targetRadius);
       } finally {
         locatingRef.current = false;
       }
@@ -226,7 +293,6 @@ export function useNearbyPlaces(defaultRadiusMeters: number) {
     [searchAt]
   );
 
-  // Triggered at most ONCE when entering nearby/map tab; avoids re-render loops
   const ensureInitialLoaded = useCallback(() => {
     if (hasAutoInitializedRef.current) return;
     hasAutoInitializedRef.current = true;

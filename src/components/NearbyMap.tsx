@@ -1,5 +1,7 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { LocateControl } from 'leaflet.locatecontrol';
+import 'leaflet.locatecontrol/dist/L.Control.Locate.min.css';
 import { useEffect, useRef } from 'react';
 import type { NearbyPlace } from '../types';
 
@@ -9,7 +11,7 @@ interface NearbyMapProps {
   places: NearbyPlace[];
   selectedPlaceId: string | null;
   onSelectPlace: (place: NearbyPlace) => void;
-  onChangePin: (lat: number, lng: number) => void;
+  onChangePin: (lat: number, lng: number, label?: string) => void;
 }
 
 const centerIcon = L.divIcon({
@@ -64,6 +66,34 @@ export function NearbyMap({
       attribution: '&copy; OpenStreetMap contributors',
       maxZoom: 19,
     }).addTo(map);
+
+    const locateControl = new LocateControl({
+      position: 'topleft',
+      setView: 'once',
+      flyTo: true,
+      showPopup: false,
+      drawCircle: true,
+      strings: {
+        title: '定位到我的目前位置',
+      },
+      locateOptions: {
+        enableHighAccuracy: false,
+        maxZoom: 16,
+        timeout: 6000,
+      },
+      onLocationError: () => {
+        locateControl.stop();
+      },
+    }).addTo(map);
+
+    map.on('locationfound', (e: L.LocationEvent) => {
+      onChangePinRef.current(
+        e.latlng.lat,
+        e.latlng.lng,
+        '已透過地圖定位至目前位置'
+      );
+      locateControl.stop();
+    });
 
     const circle = L.circle([center.lat, center.lng], {
       radius: radiusMeters,

@@ -173,9 +173,9 @@ export function MapPage({
         places={visiblePlaces}
         selectedPlaceId={selectedPlace?.id ?? null}
         onSelectPlace={setSelectedPlace}
-        onChangePin={(lat, lng) => {
+        onChangePin={(lat, lng, label) => {
           setSelectedPlace(null);
-          onSelectPin(lat, lng);
+          onSelectPin(lat, lng, label);
         }}
       />
 

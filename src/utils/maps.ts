@@ -349,3 +349,58 @@ export async function searchLocationByQuery(
     .filter((v): v is SearchLocationResult => v !== null);
 }
 
+export interface IpLocationResult {
+  lat: number;
+  lng: number;
+  label: string;
+}
+
+export async function fetchApproximateIpLocation(): Promise<IpLocationResult | null> {
+  const fetchWithTimeout = async (url: string, ms = 4000) => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), ms);
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      if (!res.ok) return null;
+      return (await res.json()) as Record<string, unknown>;
+    } catch {
+      return null;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+
+  // Provider 1: GeoJS (free, HTTPS, CORS enabled, no API key)
+  const geojs = await fetchWithTimeout('https://get.geojs.io/v1/ip/geo.json');
+  if (geojs) {
+    const lat = Number(geojs.latitude);
+    const lng = Number(geojs.longitude);
+    if (!Number.isNaN(lat) && !Number.isNaN(lng) && (lat !== 0 || lng !== 0)) {
+      const city = [geojs.region, geojs.city].filter(Boolean).join(' ');
+      return {
+        lat,
+        lng,
+        label: city ? `網路 IP 粗略定位：${city}` : '網路 IP 粗略定位',
+      };
+    }
+  }
+
+  // Provider 2: ipwho.is (free, HTTPS, CORS enabled, no API key)
+  const ipwho = await fetchWithTimeout('https://ipwho.is/');
+  if (ipwho && ipwho.success !== false) {
+    const lat = Number(ipwho.latitude);
+    const lng = Number(ipwho.longitude);
+    if (!Number.isNaN(lat) && !Number.isNaN(lng) && (lat !== 0 || lng !== 0)) {
+      const city = [ipwho.region, ipwho.city].filter(Boolean).join(' ');
+      return {
+        lat,
+        lng,
+        label: city ? `網路 IP 粗略定位：${city}` : '網路 IP 粗略定位',
+      };
+    }
+  }
+
+  return null;
+}
+
+
