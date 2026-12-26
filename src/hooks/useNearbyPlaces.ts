@@ -198,10 +198,9 @@ export function useNearbyPlaces(defaultRadiusMeters: number) {
     []
   );
 
-  const requestLocation = useCallback(
-    async (overrideRadius?: number) => {
-      if (locatingRef.current) return;
-      const targetRadius = overrideRadius ?? radiusRef.current;
+  const requestLocation = useCallback(async () => {
+    if (locatingRef.current) return;
+    const targetRadius = radiusRef.current;
 
       if (typeof window !== 'undefined' && !window.isSecureContext) {
         setLocationStatus('unavailable');

@@ -3,6 +3,7 @@ import type { CheckInRecord, DrawFilters, Restaurant } from '../../types';
 import { filterPocketCandidates, pickRandomCandidate } from '../lottery';
 import {
   buildGoogleMapsSearchUrl,
+  buildOverpassQuery,
   calculateDistanceMeters,
   mapOsmTagsToCategory,
   parseOverpassElements,
@@ -247,6 +248,13 @@ describe('maps and Overpass parser', () => {
     const url = buildGoogleMapsSearchUrl('阿城鵝肉', { area: '中山區' });
     expect(url).toContain('google.com/maps/search');
     expect(url).toContain(encodeURIComponent('阿城鵝肉 中山區'));
+  });
+
+  it('sanitizes Overpass query radius and wrapped longitude to prevent HTTP 400', () => {
+    const q = buildOverpassQuery(25.0478, 481.517, Number.NaN);
+    expect(q).toContain('(around:500,25.047800,121.517000)');
+    expect(q).not.toContain('NaN');
+    expect(q).not.toContain('[object');
   });
 });
 

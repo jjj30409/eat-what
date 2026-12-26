@@ -3,7 +3,7 @@ import type { NearbyPlace } from '../types';
 const OVERPASS_ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
-  'https://lz4.overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
 ];
 
 interface OverpassElement {
@@ -227,26 +227,58 @@ export function parseOverpassElements(
   return results.sort((a, b) => a.distanceMeters - b.distanceMeters);
 }
 
+export function normalizeCoordinates(lat: number, lng: number): {
+  lat: number;
+  lng: number;
+} {
+  const safeLat = Math.max(-90, Math.min(90, Number.isFinite(lat) ? lat : 25.0478));
+  const rawLng = Number.isFinite(lng) ? lng : 121.517;
+  const safeLng = ((((rawLng + 180) % 360) + 360) % 360) - 180;
+  return { lat: safeLat, lng: safeLng };
+}
+
+export function buildOverpassQuery(
+  lat: number,
+  lng: number,
+  radiusMeters: number
+): string {
+  const coords = normalizeCoordinates(lat, lng);
+  const parsedRadius = Number(radiusMeters);
+  const safeRadius = Number.isFinite(parsedRadius)
+    ? Math.max(100, Math.min(5000, Math.round(parsedRadius)))
+    : 500;
+  const latStr = coords.lat.toFixed(6);
+  const lngStr = coords.lng.toFixed(6);
+
+  return `
+[out:json][timeout:12];
+(
+  node["amenity"~"^(restaurant|fast_food|cafe|food_court|bar|pub|biergarten)$"]["name"](around:${safeRadius},${latStr},${lngStr});
+  way["amenity"~"^(restaurant|fast_food|cafe|food_court|bar|pub|biergarten)$"]["name"](around:${safeRadius},${latStr},${lngStr});
+);
+out center 80;
+`.trim();
+}
+
 export async function fetchNearbyPlaces(
   lat: number,
   lng: number,
   radiusMeters: number,
   signal?: AbortSignal
 ): Promise<NearbyPlace[]> {
-  const cacheKey = `${lat.toFixed(3)},${lng.toFixed(3)},${radiusMeters}`;
+  const coords = normalizeCoordinates(lat, lng);
+  const parsedRadius = Number(radiusMeters);
+  const safeRadius = Number.isFinite(parsedRadius)
+    ? Math.max(100, Math.min(5000, Math.round(parsedRadius)))
+    : 500;
+
+  const cacheKey = `${coords.lat.toFixed(3)},${coords.lng.toFixed(3)},${safeRadius}`;
   const cached = nearbyCache.get(cacheKey);
   if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
     return cached.places;
   }
 
-  const query = `
-[out:json][timeout:12];
-(
-  node["amenity"~"^(restaurant|fast_food|cafe|food_court|bar|pub|biergarten)$"]["name"](around:${radiusMeters},${lat},${lng});
-  way["amenity"~"^(restaurant|fast_food|cafe|food_court|bar|pub|biergarten)$"]["name"](around:${radiusMeters},${lat},${lng});
-);
-out center 80;
-`.trim();
+  const query = buildOverpassQuery(coords.lat, coords.lng, safeRadius);
 
   let lastError: unknown = null;
 
@@ -267,7 +299,11 @@ out center 80;
       }
 
       const data = (await response.json()) as OverpassResponse;
-      const places = parseOverpassElements(data.elements ?? [], lat, lng);
+      const places = parseOverpassElements(
+        data.elements ?? [],
+        coords.lat,
+        coords.lng
+      );
       nearbyCache.set(cacheKey, { timestamp: Date.now(), places });
       return places;
     } catch (err) {
